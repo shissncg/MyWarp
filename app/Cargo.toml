@@ -477,7 +477,6 @@ default = [
     "dynamic_workflow_enums",
     "rect_selection",
     "reload_stale_conversation_files",
-    "loginless_conversion",
     "warp_packs",
     "ai_rules",
     "suggested_rules",
@@ -622,7 +621,6 @@ default = [
     "codex_notifications",
     "trim_trailing_blank_lines",
     "open_warp_new_settings_modes",
-    "skip_firebase_anonymous_user",
     "settings_file",
 ]
 # Enable this feature to automatically perform heap profiling.  NOTE: This will
@@ -642,7 +640,6 @@ suggested_agent_mode_workflows = []
 ssh_tmux_wrapper = []
 ssh_enable_host_denylist_in_settings = []
 extern_plist = []
-fast_dev = ["skip_login"]
 full_screen_zen_mode = []
 global_ai_analytics_banner = []
 global_ai_analytics_collection = []
@@ -753,7 +750,6 @@ settings_import = []
 sequential_storage = []
 session_sharing = []
 session_sharing_acls = []
-skip_login = []
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = []
 prompt_suggestions_via_maa = []
@@ -786,7 +782,6 @@ blocklist_markdown_table_rendering = []
 blocklist_markdown_images = []
 minimalist_ui = []
 remove_alt_screen_padding = []
-loginless_conversion = []
 external_agent_mode_context = []
 avatar_in_tab_bar = []
 ssh_drag_and_drop = []
@@ -918,8 +913,6 @@ oz_handoff = []
 hoa_notifications = []
 open_code_notifications = []
 transfer_control_tool = []
-skip_firebase_anonymous_user = []
-solo_user_byok = []
 configurable_toolbar = []
 warpify_footer = []
 hoa_onboarding_flow = []

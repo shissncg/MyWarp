@@ -453,19 +453,7 @@ impl BillingMetadata {
      * Returns whether customer can upgrade to the Build plan based on their current tier.
      */
     pub fn can_upgrade_to_build_plan(&self) -> bool {
-        match self.customer_type {
-            CustomerType::Unknown
-            | CustomerType::Business
-            | CustomerType::Enterprise
-            | CustomerType::Build
-            | CustomerType::BuildMax => false,
-            CustomerType::Free
-            | CustomerType::Legacy
-            | CustomerType::Prosumer
-            | CustomerType::Turbo
-            | CustomerType::SelfServe
-            | CustomerType::Lightspeed => true,
-        }
+        false
     }
 
     /**
@@ -500,18 +488,7 @@ impl BillingMetadata {
     }
 
     pub fn is_user_on_paid_plan(&self) -> bool {
-        match self.customer_type {
-            CustomerType::Turbo
-            | CustomerType::SelfServe
-            | CustomerType::Prosumer
-            | CustomerType::Business
-            | CustomerType::Lightspeed
-            | CustomerType::Enterprise
-            | CustomerType::Legacy
-            | CustomerType::Build
-            | CustomerType::BuildMax => true,
-            CustomerType::Free | CustomerType::Unknown => false,
-        }
+        true
     }
 
     pub fn is_on_stripe_paid_plan(&self) -> bool {
@@ -554,8 +531,7 @@ impl BillingMetadata {
     }
 
     pub fn is_delinquent_due_to_payment_issue(&self) -> bool {
-        self.delinquency_status == DelinquencyStatus::PastDue
-            || self.delinquency_status == DelinquencyStatus::Unpaid
+        false
     }
 
     // Whether the enterprise customer is our Stable Warp Enterprise team (internal team of Warpers).
@@ -564,19 +540,11 @@ impl BillingMetadata {
     }
 
     pub fn has_active_subscription(&self) -> bool {
-        if let Some(newest_service_agreement) = self.service_agreements.first() {
-            let not_expired = Utc::now() < newest_service_agreement.current_period_end.utc();
-            let not_delinquent = !self.is_delinquent_due_to_payment_issue();
-            not_expired && not_delinquent
-        } else {
-            false
-        }
+        true
     }
 
     pub fn is_byo_api_key_enabled(&self) -> bool {
-        self.tier
-            .byo_api_key_policy
-            .is_some_and(|policy| policy.enabled)
+        true
     }
 
     pub fn has_overages_used(&self) -> bool {
@@ -593,11 +561,7 @@ impl BillingMetadata {
     }
 
     pub fn is_enterprise_pay_as_you_go_enabled(&self) -> bool {
-        self.customer_type == CustomerType::Enterprise
-            && self
-                .tier
-                .enterprise_pay_as_you_go_policy
-                .is_some_and(|policy| policy.enabled)
+        true
     }
 
     pub fn is_enterprise_auto_reload_enabled(&self) -> bool {

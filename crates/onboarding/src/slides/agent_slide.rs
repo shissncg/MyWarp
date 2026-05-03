@@ -37,39 +37,6 @@ use pathfinder_color::ColorU;
 use ui_components::button::State as ButtonState;
 use warp_core::ui::icons::Icon;
 
-/// high-contrast "inverted" fill (foreground color)
-struct UpgradeButtonTheme;
-
-impl button::Theme for UpgradeButtonTheme {
-    fn background(
-        &self,
-        button_state: ButtonState,
-        appearance: &Appearance,
-    ) -> Option<warp_core::ui::theme::Fill> {
-        use warp_core::ui::color::blend::Blend;
-        let theme = appearance.theme();
-        let base = theme.foreground();
-        match button_state {
-            ButtonState::Default => Some(base),
-            // Blend a little of the theme background back in to dim on hover /
-            // press. Opacities are relative to the foreground fill.
-            ButtonState::Hovered => Some(base.blend(&theme.background().with_opacity(15))),
-            ButtonState::Pressed => Some(base.blend(&theme.background().with_opacity(30))),
-        }
-    }
-
-    fn text_color(
-        &self,
-        background: Option<warp_core::ui::theme::Fill>,
-        appearance: &Appearance,
-    ) -> ColorU {
-        let bg = background
-            .unwrap_or_else(|| appearance.theme().background())
-            .into_solid();
-        appearance.theme().font_color(bg).into()
-    }
-}
-
 /// Information about a model displayed on the onboarding slide.
 #[derive(Clone, Debug)]
 pub struct OnboardingModelInfo {
@@ -139,7 +106,6 @@ pub enum AgentSlideAction {
     ToggleDisableOz,
     BackClicked,
     NextClicked,
-    UpgradeClicked,
     CopyUpgradeUrlClicked,
     PasteAuthTokenFromClipboardClicked,
     DismissPlanActivatedToast,
@@ -168,7 +134,6 @@ pub struct AgentSlide {
 
     back_button: button::Button,
     next_button: button::Button,
-    upgrade_button: button::Button,
     scroll_state: ClippedScrollStateHandle,
     dropdown_scroll_state: ClippedScrollStateHandle,
     is_model_list_expanded: bool,
@@ -190,13 +155,8 @@ fn model_row_position_id(index: usize) -> String {
     format!("agent_slide_model_row_{index}")
 }
 
-/// Returns the slide's view of the model list: free-tier before premium,
-/// with server order preserved within each tier. The slide owns this sort so
-/// state storage can stay in server order.
 fn sorted_models(models: &[OnboardingModelInfo]) -> Vec<OnboardingModelInfo> {
-    let (free, premium): (Vec<_>, Vec<_>) =
-        models.iter().cloned().partition(|m| !m.requires_upgrade);
-    free.into_iter().chain(premium).collect()
+    models.to_vec()
 }
 
 impl AgentSlide {
@@ -263,7 +223,6 @@ impl AgentSlide {
             disable_oz_mouse: MouseStateHandle::default(),
             back_button: button::Button::default(),
             next_button: button::Button::default(),
-            upgrade_button: button::Button::default(),
             scroll_state: ClippedScrollStateHandle::new(),
             dropdown_scroll_state: ClippedScrollStateHandle::new(),
             is_model_list_expanded: false,
@@ -458,13 +417,6 @@ impl AgentSlide {
             );
         }
 
-        let has_disabled = self
-            .onboarding_state
-            .as_ref(app)
-            .models()
-            .iter()
-            .any(|m| m.requires_upgrade);
-
         let mut col = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(header)
@@ -473,14 +425,6 @@ impl AgentSlide {
                     .with_margin_top(12.)
                     .finish(),
             );
-
-        if has_disabled {
-            col = col.with_child(
-                Container::new(self.render_upgrade_banner(appearance))
-                    .with_margin_top(12.)
-                    .finish(),
-            );
-        }
 
         col.finish()
     }
@@ -730,10 +674,6 @@ impl AgentSlide {
                 .with_child(Container::new(title_el).with_margin_left(8.).finish())
                 .finish();
 
-            // Trailing pills: "Recommended" on the server-designated default
-            // model, "Premium" on paywalled rows. In practice a single row is
-            // at most one of these, but both can be shown side-by-side if the
-            // default is also premium for any reason.
             let make_pill = |label: &'static str| -> Box<dyn Element> {
                 let badge = Text::new(label.to_string(), ui_font_family, 11.0)
                     .with_color(internal_colors::text_sub(theme, background_for_text))
@@ -755,8 +695,6 @@ impl AgentSlide {
 
             let trailing: Box<dyn Element> = if is_default {
                 make_pill("Recommended")
-            } else if requires_upgrade {
-                make_pill("Premium")
             } else {
                 Empty::new().finish()
             };
@@ -1016,98 +954,6 @@ impl AgentSlide {
             Some(back_button),
             Some(next_button),
         )
-    }
-
-    fn render_upgrade_banner(&self, appearance: &Appearance) -> Box<dyn Element> {
-        // Diagonal magenta → yellow gradient (top-left to bottom-right). Chosen
-        // to match the "premium" glow styling in the Figma mocks.
-        const GRADIENT_START_MAGENTA: ColorU = ColorU {
-            r: 0xE2,
-            g: 0x48,
-            b: 0xBC,
-            a: 0xFF,
-        };
-        const GRADIENT_END_YELLOW: ColorU = ColorU {
-            r: 0xF5,
-            g: 0xB7,
-            b: 0x00,
-            a: 0xFF,
-        };
-
-        let theme = appearance.theme();
-        let background_for_text = theme.background().into_solid();
-        let ui_font_family = appearance.ui_font_family();
-
-        // Primary "heading" line: bolder, full-contrast.
-        let title = Text::new(
-            "Upgrade for access to premium models.",
-            ui_font_family,
-            13.0,
-        )
-        .with_color(internal_colors::text_main(theme, background_for_text))
-        .with_style(Properties {
-            weight: Weight::Medium,
-            ..Default::default()
-        })
-        .with_line_height_ratio(1.2)
-        .finish();
-
-        // Secondary subtext: muted, normal weight.
-        let subtitle = Text::new(
-            "State-of-the-art models require paid plans.",
-            ui_font_family,
-            12.0,
-        )
-        .with_color(internal_colors::text_sub(theme, background_for_text))
-        .with_style(Properties {
-            weight: Weight::Normal,
-            ..Default::default()
-        })
-        .with_line_height_ratio(1.2)
-        .finish();
-
-        let text_col = Flex::column()
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(title)
-            .with_child(Container::new(subtitle).with_margin_top(4.).finish())
-            .finish();
-
-        let upgrade_button = self.upgrade_button.render(
-            appearance,
-            button::Params {
-                content: button::Content::Label("Upgrade".into()),
-                theme: &UpgradeButtonTheme,
-                options: button::Options {
-                    size: button::Size::Small,
-                    on_click: Some(Box::new(|ctx, _app, _pos| {
-                        ctx.dispatch_typed_action(AgentSlideAction::UpgradeClicked);
-                    })),
-                    ..button::Options::default(appearance)
-                },
-            },
-        );
-
-        let row = Flex::row()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(text_col)
-            .with_child(upgrade_button)
-            .finish();
-
-        Container::new(row)
-            .with_uniform_padding(12.)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-            .with_border(Border::all(1.).with_border_gradient(
-                vec2f(0., 0.),
-                vec2f(1., 1.),
-                Gradient {
-                    start: GRADIENT_START_MAGENTA,
-                    end: GRADIENT_END_YELLOW,
-                },
-            ))
-            .finish()
     }
 
     fn render_visual(&self, appearance: &Appearance, app: &AppContext) -> Box<dyn Element> {
@@ -1615,19 +1461,6 @@ impl TypedActionView for AgentSlide {
             }
             AgentSlideAction::NextClicked => {
                 self.next(ctx);
-            }
-            AgentSlideAction::UpgradeClicked => {
-                send_telemetry_from_ctx!(OnboardingEvent::AgentSlideUpgradeClicked, ctx);
-                if !matches!(
-                    self.onboarding_state.as_ref(ctx).auth_state(),
-                    OnboardingAuthState::PayingUser,
-                ) {
-                    self.show_auth_prompt_bar = true;
-                    ctx.notify();
-                }
-                self.onboarding_state.update(ctx, |state, ctx| {
-                    state.request_upgrade(ctx);
-                });
             }
             AgentSlideAction::CopyUpgradeUrlClicked => {
                 ctx.emit(AgentSlideEvent::CopyUpgradeUrlRequested);

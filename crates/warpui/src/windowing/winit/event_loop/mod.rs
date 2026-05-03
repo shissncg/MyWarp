@@ -47,9 +47,6 @@ use super::app::ClipboardEvent;
 use super::window::DEFAULT_TITLEBAR_HEIGHT;
 use super::CustomEvent;
 
-#[cfg(windows)]
-use super::windows::{add_network_connection_listener, WindowsNetworkConnectionPoint};
-
 use self::key_events::convert_keyboard_input_event;
 
 /// This is the time duration beyond which clicks get treated as separate single clicks instead of
@@ -251,9 +248,6 @@ impl LogicalPositionExt for winit::dpi::LogicalPosition<f32> {
 struct State {
     windows: HashMap<winit::window::WindowId, WindowState>,
     pending_active_window_change: Option<ActiveWindowChange>,
-
-    #[cfg(windows)]
-    network_connection_listener: Option<WindowsNetworkConnectionPoint>,
 }
 
 /// This enum holds the state needed to convert multiple emitted
@@ -578,16 +572,6 @@ impl EventLoop {
                             self.proxy.clone(),
                             &self.ui_app.background_executor(),
                         );
-                    }
-                }
-
-                #[cfg(windows)]
-                match add_network_connection_listener(self.proxy.clone()) {
-                    Ok(listener) => {
-                        self.state.network_connection_listener = Some(listener);
-                    }
-                    Err(e) => {
-                        log::warn!("Creating a network connection listener failed: {e:?}");
                     }
                 }
 
@@ -941,11 +925,6 @@ impl EventLoop {
                         },
                     );
                 });
-
-                #[cfg(windows)]
-                if let Some(network_listener) = self.state.network_connection_listener.take() {
-                    network_listener.clean_up();
-                }
 
                 self.callbacks.app_will_terminate();
 

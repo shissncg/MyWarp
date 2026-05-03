@@ -19,10 +19,6 @@ on:
         description: Build Linux artifacts.
         type: boolean
         default: true
-      build_windows:
-        description: Build Windows artifacts.
-        type: boolean
-        default: true
       build_macos:
         description: Build macOS artifacts.
         type: boolean
@@ -42,10 +38,6 @@ on:
         required: true
       build_linux:
         description: Build Linux artifacts.
-        type: boolean
-        default: true
-      build_windows:
-        description: Build Windows artifacts.
         type: boolean
         default: true
       build_macos:
@@ -1390,169 +1382,6 @@ jobs:
           name: release-web-${{ steps.get-config.outputs.channel }}
           path: ${{ steps.bundle_app.outputs.packages_dir }}
 
-  release_windows:
-    name: Build Release (Windows ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    needs: prepare_release
-    if: ${{ inputs.build_windows != false }}
-    timeout-minutes: 150
-    strategy:
-      matrix:
-        include:
-          - arch: x64
-            runner: windows-latest-large
-          - arch: arm64
-            runner: windows-latest-large
-    env:
-      TRUSTED_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
-      TRUSTED_SIGNING_ACCOUNT: warpdotdev
-      TRUSTED_SIGNING_CERT_PROFILE: warpterminal
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-
-      - uses: ./.github/actions/prepare_environment
-        with:
-          target_os: windows
-          cache_key: ${{ matrix.arch }}
-          is_self_hosted: false
-          ref: ${{ needs.prepare_release.outputs.release_branch }}
-          install_release_deps: true
-          ssh_key: ${{ secrets.WARP_CHANNEL_CONFIG_ACCESS_SSH_KEY }}
-
-      - name: Add arm64 target
-        if: ${{ matrix.arch == 'arm64' }}
-        run: rustup target add aarch64-pc-windows-msvc
-        shell: bash
-
-      - name: Get channel configuration
-        id: get-config
-        uses: ./.github/actions/get_channel_config/
-        with:
-          config_file: ${{ env.CONFIG_FILE }}
-          channel: ${{ inputs.channel }}
-
-      - name: Build binary
-        id: build_binary
-        run: script/bundle -Channel $CHANNEL -skip_build_installer --arch ${{ matrix.arch }}
-        shell: bash
-        env:
-          CHANNEL: ${{ steps.get-config.outputs.channel }}
-          GIT_RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
-
-      - name: Sign the executables with Azure Trusted Signing
-        uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1.2.0
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ env.TRUSTED_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ env.TRUSTED_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ env.TRUSTED_SIGNING_CERT_PROFILE }}
-          files: |
-            ${{ steps.build_binary.outputs.binary_path }}
-            ${{ github.workspace }}\app\assets\bundled\bootstrap\pwsh.ps1
-          files-folder: ${{ github.workspace }}\app\assets\windows\${{ matrix.arch }}
-          files-folder-filter: dll,exe
-          files-folder-recurse: true
-          files-folder-depth: 2
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      # The azure/artifact-signing-action above downloads signtool.exe and the Trusted Signing dlib.
-      # We locate them so ISCC can call signtool during compilation to sign the inner setup engine
-      # (the file extracted to %TEMP% at runtime). This prevents Defender ASR rule D4F940AB from
-      # blocking the installer in enterprise environments. See this issue:
-      # https://github.com/warpdotdev/Warp/issues/8794
-      - name: Build sign-tool command for Inno Setup
-        id: setup_signing
-        shell: pwsh
-        run: |
-          $Dlib = (Get-ChildItem -Recurse "$env:LOCALAPPDATA" -Filter "Azure.CodeSigning.Dlib.dll" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName
-          if (-not $Dlib) { throw "Azure.CodeSigning.Dlib.dll not found — did the earlier signing action run?" }
-          Write-Output "Dlib: $Dlib"
-          $SignTool = (Get-ChildItem -Recurse "C:\Program Files (x86)\Windows Kits" -Filter "signtool.exe" |
-            Where-Object { $_.FullName -match 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-          if (-not $SignTool) { throw "signtool.exe not found in Windows SDK" }
-          Write-Output "SignTool: $SignTool"
-          # Add signtool's directory to PATH so the ISCC sign command can reference it as just "signtool.exe".
-          # Embedded quotes in the /Scodesign= value break PowerShell's native-command argument passing to ISCC.
-          (Split-Path $SignTool) >> $env:GITHUB_PATH
-          $MetadataPath = "${{ runner.temp }}\tsc-metadata.json"
-          @{Endpoint=$env:TRUSTED_SIGNING_ENDPOINT;CodeSigningAccountName=$env:TRUSTED_SIGNING_ACCOUNT;CertificateProfileName=$env:TRUSTED_SIGNING_CERT_PROFILE} |
-            ConvertTo-Json | Set-Content $MetadataPath
-          "sign_tool_cmd=signtool.exe sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $Dlib /dmdf $MetadataPath `$f" >> $env:GITHUB_OUTPUT
-
-      - name: Bundle app
-        id: bundle_app
-        run: script/bundle -Channel $CHANNEL -skip_build_binary --arch ${{ matrix.arch }}
-        shell: bash
-        env:
-          CHANNEL: ${{ steps.get-config.outputs.channel }}
-          GIT_RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          SIGN_TOOL_CMD: ${{ steps.setup_signing.outputs.sign_tool_cmd }}
-
-      - name: Set up Sentry CLI
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        uses: matbour/setup-sentry-cli@3e938c54b3018bdd019973689ef984e033b0454b # v2.0.0
-        with:
-          token: ${{ secrets.SENTRY_RELEASE_TOKEN }}
-          organization: warpdotdev
-          project: ${{ steps.get-config.outputs.sentry_project }}
-
-      - name: Upload binary to Sentry
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        run: |
-          script/sentry_upload_dif.sh
-        shell: bash
-        env:
-          DEBUG_FILE_OR_FOLDER_PATH: ${{ steps.build_binary.outputs.binary_path }}
-
-      - name: Upload debugging symbols to Sentry
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        run: |
-          script/sentry_upload_dif.sh
-        shell: bash
-        env:
-          DEBUG_FILE_OR_FOLDER_PATH: ${{ steps.bundle_app.outputs.pdb_file_path }}
-
-      - name: Add installer to GitHub release assets
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        id: upload_github_assets
-        uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
-        with:
-          tag_name: ${{ needs.prepare_release.outputs.release_tag }}
-          files: ${{ steps.bundle_app.outputs.installer_path }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        with:
-          credentials_json: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
-
-      - name: Upload installer to Google Cloud Storage
-        if: ${{ needs.prepare_release.outputs.should_publish == 'true' }}
-        uses: google-github-actions/upload-cloud-storage@e95a15f226403ed658d3e65f40205649f342ba2c # v1
-        with:
-          path: ${{ steps.bundle_app.outputs.installer_path }}
-          destination: warp-releases/${{ steps.get-config.outputs.channel }}/${{ needs.prepare_release.outputs.release_tag }}
-          # IMPORTANT: both the key and value of the cache-control header must be all lowercase;
-          # uppercase values will not be respected by Cloud CDN and using "Cache-Control" will be
-          # ignored by the upload-cloud-storage action.
-          headers: |-
-            cache-control: ${{ steps.get-config.outputs.gcs_cache_control_value }}
-
-      - name: Upload installer as workflow artifact
-        if: ${{ needs.prepare_release.outputs.should_publish != 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-windows-${{ matrix.arch }}-${{ steps.get-config.outputs.channel }}
-          path: ${{ steps.bundle_app.outputs.installer_path }}
-
   send_slack_notif_if_unsuccessful:
     name: Send Slack notification if any release jobs were unsuccessful
     runs-on: ubuntu-latest
@@ -1565,7 +1394,6 @@ jobs:
       - release_linux_arm
       - release_linux_cli_x86
       - release_web
-      - release_windows
     if: ${{ always() && needs.prepare_release.outputs.should_publish == 'true' }}
     steps:
       - name: Figure out which releases failed, if any
@@ -1593,9 +1421,6 @@ jobs:
           fi
           if [[ ${{ needs.release_web.result }} != 'success' && ${{ inputs.channel }} != 'preview' ]]; then
               FAILED+=("WASM")
-          fi
-          if [[ ${{ needs.release_windows.result }} != 'success' ]]; then
-              FAILED+=("Windows")
           fi
 
           if (( ${#FAILED[@]} )); then
@@ -1627,7 +1452,6 @@ jobs:
       - release_linux_arm
       - release_linux_cli_x86
       - release_web
-      - release_windows
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         name: Checkout sources

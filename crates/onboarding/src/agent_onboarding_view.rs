@@ -3,7 +3,7 @@ use crate::model::{
     SelectedSettings,
 };
 use crate::slides::{
-    AgentSlide, AgentSlideEvent, CustomizeUISlide, FreeUserNoAiSlide, IntentionSlide, IntroSlide,
+    AgentSlide, AgentSlideEvent, CustomizeUISlide, IntentionSlide, IntroSlide,
     IntroSlideEvent, OnboardingModelInfo, OnboardingSlide, ProjectSlide, ThemePickerSlide,
     ThemePickerSlideEvent, ThirdPartySlide,
 };
@@ -69,7 +69,6 @@ pub struct AgentOnboardingView {
     theme_picker_slide: ViewHandle<ThemePickerSlide>,
     intention_slide: ViewHandle<IntentionSlide>,
     customize_slide: ViewHandle<CustomizeUISlide>,
-    free_user_no_ai_slide: ViewHandle<FreeUserNoAiSlide>,
     agent_slide: ViewHandle<AgentSlide>,
     third_party_slide: ViewHandle<ThirdPartySlide>,
     project_slide: ViewHandle<ProjectSlide>,
@@ -179,11 +178,6 @@ impl AgentOnboardingView {
             let onboarding_state = onboarding_state.clone();
             ctx.add_typed_action_view(move |ctx| CustomizeUISlide::new(onboarding_state, ctx))
         };
-        let free_user_no_ai_slide = {
-            let onboarding_state = onboarding_state.clone();
-            ctx.add_typed_action_view(move |_| FreeUserNoAiSlide::new(onboarding_state))
-        };
-
         ctx.subscribe_to_view(&theme_picker_slide, |me, _view, event, ctx| {
             me.handle_theme_picker_slide_event(event, ctx);
         });
@@ -237,7 +231,6 @@ impl AgentOnboardingView {
             theme_picker_slide,
             intention_slide,
             customize_slide,
-            free_user_no_ai_slide,
             agent_slide,
             third_party_slide,
             project_slide,
@@ -274,10 +267,8 @@ impl AgentOnboardingView {
         ctx.notify();
     }
 
-    pub fn free_user_no_ai_experiment(&self, ctx: &AppContext) -> bool {
-        self.onboarding_state
-            .as_ref(ctx)
-            .free_user_no_ai_experiment()
+    pub fn free_user_no_ai_experiment(&self, _ctx: &AppContext) -> bool {
+        false
     }
 
     /// The current `use_vertical_tabs` value on the onboarding UI customization.
@@ -433,15 +424,7 @@ impl View for AgentOnboardingView {
             OnboardingStep::Intro => ChildView::new(&self.intro_slide).finish(),
             OnboardingStep::ThemePicker => ChildView::new(&self.theme_picker_slide).finish(),
             OnboardingStep::Intention => {
-                if self
-                    .onboarding_state
-                    .as_ref(app)
-                    .free_user_no_ai_experiment()
-                {
-                    ChildView::new(&self.free_user_no_ai_slide).finish()
-                } else {
-                    ChildView::new(&self.intention_slide).finish()
-                }
+                ChildView::new(&self.intention_slide).finish()
             }
             OnboardingStep::Customize => ChildView::new(&self.customize_slide).finish(),
             OnboardingStep::Agent => ChildView::new(&self.agent_slide).finish(),
@@ -504,19 +487,9 @@ impl TypedActionView for AgentOnboardingView {
                 dispatch_onboarding_action_to_slide(slide, *action, ctx)
             }),
             OnboardingStep::Intention => {
-                if self
-                    .onboarding_state
-                    .as_ref(ctx)
-                    .free_user_no_ai_experiment()
-                {
-                    self.free_user_no_ai_slide.update(ctx, |slide, ctx| {
-                        dispatch_onboarding_action_to_slide(slide, *action, ctx)
-                    })
-                } else {
-                    self.intention_slide.update(ctx, |slide, ctx| {
-                        dispatch_onboarding_action_to_slide(slide, *action, ctx)
-                    })
-                }
+                self.intention_slide.update(ctx, |slide, ctx| {
+                    dispatch_onboarding_action_to_slide(slide, *action, ctx)
+                })
             }
             OnboardingStep::Customize => self.customize_slide.update(ctx, |slide, ctx| {
                 dispatch_onboarding_action_to_slide(slide, *action, ctx)

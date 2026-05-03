@@ -2,8 +2,6 @@
 //! user's machine.
 
 mod telemetry;
-#[cfg(windows)]
-mod windows;
 
 use warpui::{Entity, ModelContext, SingletonEntity};
 
@@ -13,9 +11,6 @@ pub struct AntivirusInfo(Option<String>);
 
 impl AntivirusInfo {
     pub fn new(_ctx: &mut ModelContext<Self>) -> Self {
-        #[cfg(windows)]
-        _ctx.spawn(async move { Self::scan().await }, Self::on_scan_complete);
-
         Self(None)
     }
 

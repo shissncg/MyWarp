@@ -4,8 +4,6 @@ mod channel_versions;
 pub mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
-#[cfg(windows)]
-mod windows;
 
 use crate::features::FeatureFlag;
 use crate::send_telemetry_sync_from_app_ctx;
